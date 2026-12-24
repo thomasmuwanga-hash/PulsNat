@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import {
   BookOpen,
   Clock,
@@ -43,17 +44,40 @@ import {
   Layers,
   Gamepad2,
   MessageSquare,
-  Gift
+  Gift,
+  Trophy,
+  User,
+  LogIn,
+  LogOut,
+  Users
 } from 'lucide-react';
 
 // ============================================================================
-// 0. GLOBALER WARTUNGSMODUS & ADMIN-PIN (HIER EINFACH ANPASSEN)
+// 0. SUPABASE & GLOBALER WARTUNGSMODUS
 // ============================================================================
+const SUPABASE_URL = 'https://osydegblwwhvufwxzdek.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9zeWRlZ2Jsd3dodnVmd3h6ZGVrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxMTg4MjEsImV4cCI6MjExMzY5NDgyMX0.3U_bV-ETxZFY6lz1nv8ZvWu-ssRlhWH4rqRCOmebkVo';
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
 // Setze GLOBAL_MAINTENANCE_MODE auf false, sobald PulsNat öffentlich starten soll.
 const GLOBAL_MAINTENANCE_MODE = true;
-// Ändere diese PIN vor dem Hochladen auf deinen eigenen geheimen Code:
 const ADMIN_SECRET_PIN = '2027';
 const ADMIN_UNLOCK_KEY = 'pulsnat_admin_unlocked';
+
+// ISO-Kalenderwoche berechnen (z. B. "2026-W52")
+function getCurrentWeekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function getPreviousWeekKey(date = new Date()) {
+  const prev = new Date(date.getTime() - 7 * 86400000);
+  return getCurrentWeekKey(prev);
+}
 
 // ============================================================================
 // 1. WEB-AUDIO-SOUNDSYSTEM (0% - 200% LAUTSTÄRKE, OHNE EXTERNE DATEIEN)
@@ -848,7 +872,6 @@ const CHAPTERS_DB = [
   }
 ];
 
-// Inline-SVG-Renderer für alle 14 Lehrbuch-Kapitel (Blutrot / Klinikblau / Slate)
 function ChapterIllustration({ chapterId, ariaLabel, darkMode }) {
   const bg = darkMode ? '#0F172A' : '#F8FAFC';
   const card = darkMode ? '#1E293B' : '#FFFFFF';
@@ -947,7 +970,6 @@ function ChapterIllustration({ chapterId, ariaLabel, darkMode }) {
     );
   }
 
-  // Universelles, thematisch angepasstes Vektor-Schaubild für Kapitel 2.1 bis 7.2
   const schemaMap = {
     '2.1': { title: 'Negative Rückkopplung', a: 'Hypothalamus (+TRH)', b: 'Hypophyse (+TSH)', c: 'Schilddrüse (T3/T4)', foot: 'Hohes T3/T4 hemmt (-) Hypothalamus & Hypophyse' },
     '2.2': { title: 'Ausschlussverfahren I / II / III', a: 'Aussage I prüfen', b: '2-3 Optionen streichen', c: 'Nur 1 weitere prüfen', foot: 'Kontraposition: Wenn nicht B -> nicht A' },
@@ -1469,7 +1491,7 @@ function evaluateUni(uni, profile) {
 }
 
 // ============================================================================
-// 6. HAUPTKOMPONENTE APP (SAUBERE 6-TAB-NAVIGATION + GLOBALE SUCHE)
+// 6. HAUPTKOMPONENTE APP (6-TAB-NAVIGATION + SUPABASE + WOCHEN-RANKING)
 // ============================================================================
 
 const STORAGE_KEY = 'pulsnat_phase6_v1';
@@ -1488,7 +1510,6 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
-  // Tastenkürzel Strg + Umschalt + A öffnet den Admin-Zugang im Wartungsmodus
   useEffect(() => {
     if (!GLOBAL_MAINTENANCE_MODE || adminUnlocked) return;
     const onKeyDown = (e) => {
@@ -1536,10 +1557,27 @@ export default function App() {
     setPinError('');
   };
 
+  // Supabase Auth & Profil-State
+  const [authUser, setAuthUser] = useState(null);
+  const [dbProfile, setDbProfile] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Wochen-Ranking & Admin-Liste
+  const [weeklyRanking, setWeeklyRanking] = useState([]);
+  const [rankingLoading, setRankingLoading] = useState(false);
+  const [allUsers, setAllUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+
   // Navigation (6 Haupt-Tabs + Sub-Tabs unter "Mehr")
   const [activeTab, setActiveTab] = useState('start');
-  const [moreTab, setMoreTab] = useState('fehlerheft'); // 'fehlerheft' | 'games' | 'coach' | 'rewards' | 'admin' | 'legal'
-  const [legalSection, setLegalSection] = useState('datenschutz'); // 'datenschutz' | 'impressum' | 'unabhaengigkeit'
+  const [moreTab, setMoreTab] = useState('ranking'); // 'ranking' | 'fehlerheft' | 'games' | 'coach' | 'rewards' | 'admin' | 'legal'
+  const [legalSection, setLegalSection] = useState('datenschutz');
   const [searchQuery, setSearchQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -1556,7 +1594,9 @@ export default function App() {
   const [coins, setCoins] = useState(() => (typeof saved.coins === 'number' ? saved.coins : 95));
   const [hearts, setHearts] = useState(() => (typeof saved.hearts === 'number' ? saved.hearts : 5));
   const [streak, setStreak] = useState(() => (typeof saved.streak === 'number' ? saved.streak : 3));
-  const [role, setRole] = useState(() => saved.role || 'Administrator');
+  const [weeklyXp, setWeeklyXp] = useState(() => (typeof saved.weeklyXp === 'number' ? saved.weeklyXp : 0));
+  const [weekKey, setWeekKey] = useState(() => saved.weekKey || getCurrentWeekKey());
+  const [role, setRole] = useState(() => saved.role || 'Mitglied');
   const [maintenance, setMaintenance] = useState(() => Boolean(saved.maintenance));
   const [pulsSkin, setPulsSkin] = useState(() => saved.pulsSkin || 'classic');
   const [unlockedSkins, setUnlockedSkins] = useState(() => (Array.isArray(saved.unlockedSkins) ? saved.unlockedSkins : ['classic']));
@@ -1580,9 +1620,272 @@ export default function App() {
   const [hasPreis, setHasPreis] = useState(() => Boolean(saved.hasPreis));
   const [wishUnis, setWishUnis] = useState(() => (Array.isArray(saved.wishUnis) ? saved.wishUnis : ['Universität Heidelberg']));
 
-  const isStaff = role === 'Administrator';
+  const isAdmin = dbProfile?.role === 'admin' || role === 'Administrator';
+  const isModerator = dbProfile?.role === 'moderator' || isAdmin;
+  const isStaff = isModerator;
   const isExamRunning = Boolean(session && !session.finished && session.mode !== 'learn');
   const career = useMemo(() => getCareerProgress(xp), [xp]);
+
+  const showToast = useCallback((msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3500);
+  }, []);
+
+  // Wochen-Ranking laden & Vorwochen-Gewinner (+150 Coins) prüfen
+  const fetchWeeklyRanking = useCallback(async (currentUser = null, currentProf = null) => {
+    setRankingLoading(true);
+    try {
+      const curWeek = getCurrentWeekKey();
+      const prevWeek = getPreviousWeekKey();
+
+      // Prüfe automatische +150 Coins Belohnung für Platz 1 der Vorwoche
+      if (currentUser && currentProf && currentProf.last_rewarded_week !== prevWeek) {
+        const { data: prevTop } = await supabase
+          .from('profiles')
+          .select('id, weekly_xp')
+          .eq('week_key', prevWeek)
+          .gt('weekly_xp', 0)
+          .order('weekly_xp', { ascending: false })
+          .limit(1);
+
+        if (prevTop && prevTop.length > 0 && prevTop[0].id === currentUser.id) {
+          const newCoins = (currentProf.coins ?? 0) + 150;
+          await supabase
+            .from('profiles')
+            .update({ coins: newCoins, last_rewarded_week: prevWeek })
+            .eq('id', currentUser.id);
+          setCoins(newCoins);
+          setDbProfile((p) => (p ? { ...p, coins: newCoins, last_rewarded_week: prevWeek } : p));
+          SoundEngine.win();
+          showToast('Glückwunsch! Platz 1 im Wochen-Ranking der Vorwoche: +150 Extra-Coins gutgeschrieben!');
+        }
+      }
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, email, role, xp, weekly_xp, week_key, coins')
+        .eq('week_key', curWeek)
+        .order('weekly_xp', { ascending: false })
+        .limit(25);
+
+      if (!error && Array.isArray(data)) {
+        setWeeklyRanking(data);
+      }
+    } catch {
+      // Offline oder Tabelle noch nicht bereit
+    } finally {
+      setRankingLoading(false);
+    }
+  }, [showToast]);
+
+  // Profil aus Supabase laden & synchronisieren
+  const loadUserProfile = useCallback(async (user) => {
+    if (!user) {
+      setDbProfile(null);
+      fetchWeeklyRanking();
+      return;
+    }
+    try {
+      const curWeek = getCurrentWeekKey();
+      let { data: prof } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      // Falls der Account vor dem Trigger erstellt wurde, Profil einmalig anlegen
+      if (!prof) {
+        const fallbackName = user.user_metadata?.username || user.email?.split('@')[0] || 'Lernende/r';
+        const { data: inserted } = await supabase
+          .from('profiles')
+          .upsert({
+            id: user.id,
+            email: user.email,
+            username: fallbackName,
+            xp,
+            coins,
+            hearts,
+            streak,
+            weekly_xp: 0,
+            week_key: curWeek
+          })
+          .select()
+          .single();
+        prof = inserted;
+      }
+
+      if (prof) {
+        // Wochenwechsel zurücksetzen, falls neue Woche gestartet ist
+        let activeWeeklyXp = prof.weekly_xp ?? 0;
+        if (prof.week_key !== curWeek) {
+          activeWeeklyXp = 0;
+          await supabase
+            .from('profiles')
+            .update({ weekly_xp: 0, week_key: curWeek })
+            .eq('id', user.id);
+          prof = { ...prof, weekly_xp: 0, week_key: curWeek };
+        }
+
+        setDbProfile(prof);
+        if (typeof prof.xp === 'number') setXp(prof.xp);
+        if (typeof prof.coins === 'number') setCoins(prof.coins);
+        if (typeof prof.hearts === 'number') setHearts(prof.hearts);
+        if (typeof prof.streak === 'number') setStreak(prof.streak);
+        setWeeklyXp(activeWeeklyXp);
+        setWeekKey(curWeek);
+        if (prof.role === 'admin') setRole('Administrator');
+        else if (prof.role === 'moderator') setRole('Moderator');
+        else setRole('Mitglied');
+
+        fetchWeeklyRanking(user, prof);
+      }
+    } catch {
+      // Fehler beim Laden abfangen
+    }
+  }, [xp, coins, hearts, streak, fetchWeeklyRanking]);
+
+  // Supabase Auth-Listener beim Start
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session: s } }) => {
+      const u = s?.user ?? null;
+      setAuthUser(u);
+      loadUserProfile(u);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+      const u = s?.user ?? null;
+      setAuthUser(u);
+      loadUserProfile(u);
+    });
+
+    return () => subscription.unsubscribe();
+  }, [loadUserProfile]);
+
+  // Alle Nutzer für Admin-Panel laden
+  const fetchAllUsers = useCallback(async () => {
+    if (!isStaff) return;
+    setUsersLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('xp', { ascending: false })
+        .limit(100);
+      if (!error && Array.isArray(data)) {
+        setAllUsers(data);
+      }
+    } catch {
+      // Ignorieren
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [isStaff]);
+
+  useEffect(() => {
+    if (activeTab === 'mehr' && moreTab === 'admin' && isStaff) {
+      fetchAllUsers();
+    }
+    if (activeTab === 'mehr' && moreTab === 'ranking') {
+      fetchWeeklyRanking(authUser, dbProfile);
+    }
+  }, [activeTab, moreTab, isStaff, fetchAllUsers, fetchWeeklyRanking, authUser, dbProfile]);
+
+  // Fortschritt in Supabase speichern, wenn eingeloggt
+  const syncProgressToCloud = useCallback(async (nextXp, nextCoins, nextHearts, nextWeeklyXp) => {
+    if (!authUser) return;
+    const curWeek = getCurrentWeekKey();
+    try {
+      await supabase
+        .from('profiles')
+        .update({
+          xp: nextXp,
+          coins: nextCoins,
+          hearts: nextHearts,
+          weekly_xp: nextWeeklyXp,
+          week_key: curWeek
+        })
+        .eq('id', authUser.id);
+    } catch {
+      // Lokal bleibt erhalten
+    }
+  }, [authUser]);
+
+  const addXpAndCoins = useCallback((coinDelta, xpDelta) => {
+    const curWeek = getCurrentWeekKey();
+    setCoins((prevC) => {
+      const nextC = Math.max(0, prevC + coinDelta);
+      setXp((prevX) => {
+        const nextX = Math.max(0, prevX + xpDelta);
+        setWeeklyXp((prevW) => {
+          const baseW = weekKey === curWeek ? prevW : 0;
+          const nextW = Math.max(0, baseW + Math.max(0, xpDelta));
+          setWeekKey(curWeek);
+          syncProgressToCloud(nextX, nextC, hearts, nextW);
+          return nextW;
+        });
+        return nextX;
+      });
+      return nextC;
+    });
+  }, [weekKey, hearts, syncProgressToCloud]);
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      if (authMode === 'register') {
+        const cleanName = authUsername.trim() || authEmail.split('@')[0];
+        const { data, error } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+          options: { data: { username: cleanName } }
+        });
+        if (error) throw error;
+        if (data?.user) {
+          await supabase.from('profiles').upsert({
+            id: data.user.id,
+            email: authEmail.trim(),
+            username: cleanName,
+            xp,
+            coins,
+            hearts,
+            streak,
+            weekly_xp: weeklyXp,
+            week_key: getCurrentWeekKey()
+          });
+        }
+        SoundEngine.win();
+        showToast('Konto erstellt! Dein Profil wurde in Supabase angelegt.');
+        setAuthModalOpen(false);
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword
+        });
+        if (error) throw error;
+        SoundEngine.ok();
+        showToast('Erfolgreich eingeloggt!');
+        setAuthModalOpen(false);
+      }
+      setAuthEmail('');
+      setAuthPassword('');
+      setAuthUsername('');
+    } catch (err) {
+      SoundEngine.err();
+      setAuthError(err?.message || 'Anmeldung fehlgeschlagen.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setAuthUser(null);
+    setDbProfile(null);
+    setRole('Mitglied');
+    showToast('Abgemeldet.');
+  };
 
   // Countdown bis Mai 2027
   const countdown = useMemo(() => {
@@ -1593,20 +1896,18 @@ export default function App() {
     return { days, hours };
   }, []);
 
-  // Audio-Engine synchronisieren
   useEffect(() => {
     SoundEngine.volume = soundVol;
     SoundEngine.muted = soundMuted;
   }, [soundVol, soundMuted]);
 
-  // Lokale Speicherung im Browser (try/catch)
   useEffect(() => {
     try {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
           darkMode, fontSize, timeFactor, soundVol, soundMuted,
-          xp, coins, hearts, streak, role, maintenance, pulsSkin, unlockedSkins,
+          xp, coins, hearts, streak, weeklyXp, weekKey, role, maintenance, pulsSkin, unlockedSkins,
           completedChapters, errorBook, highscores, weeklyChecks,
           abi, abiPoints, bundesland, hasAusbildung, hasDienst, hasPreis, wishUnis
         })
@@ -1616,7 +1917,7 @@ export default function App() {
     }
   }, [
     darkMode, fontSize, timeFactor, soundVol, soundMuted,
-    xp, coins, hearts, streak, role, maintenance, pulsSkin, unlockedSkins,
+    xp, coins, hearts, streak, weeklyXp, weekKey, role, maintenance, pulsSkin, unlockedSkins,
     completedChapters, errorBook, highscores, weeklyChecks,
     abi, abiPoints, bundesland, hasAusbildung, hasDienst, hasPreis, wishUnis
   ]);
@@ -1628,11 +1929,6 @@ export default function App() {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, []);
-
-  const showToast = useCallback((msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3000);
   }, []);
 
   const recordError = useCallback((q, sel) => {
@@ -1675,7 +1971,6 @@ export default function App() {
     showToast('Lernstand als JSON exportiert.');
   };
 
-  // Globale Suchergebnisse (Kapitel, Glossar, Unis)
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (q.length < 2) return null;
@@ -1689,7 +1984,7 @@ export default function App() {
   const bgCard = darkMode ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900';
   const textMuted = darkMode ? 'text-slate-400' : 'text-slate-600';
 
-  if ((GLOBAL_MAINTENANCE_MODE && !adminUnlocked) || (maintenance && !isStaff && !adminUnlocked)) {
+  if ((GLOBAL_MAINTENANCE_MODE && !adminUnlocked && !isStaff) || (maintenance && !isStaff && !adminUnlocked)) {
     return (
       <div className={`min-h-screen flex flex-col justify-between p-4 sm:p-6 ${bgMain}`}>
         <div className="flex-1 flex items-center justify-center">
@@ -1728,7 +2023,6 @@ export default function App() {
           PulsNat ist ein unabhängiges, privates Lernprojekt ohne offizielle Verbindung zur ITB Consulting GmbH, tms-info.org oder hochschulstart.de.
         </footer>
 
-        {/* Verstecktes Admin-PIN-Modal */}
         {pinModalOpen && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
             <div className={`max-w-sm w-full rounded-2xl border p-6 shadow-2xl space-y-4 border-t-4 border-t-blue-700 ${bgCard}`}>
@@ -1793,7 +2087,7 @@ export default function App() {
         </div>
       )}
 
-      {/* HEADER: 6 SAUBERE HAUPT-TABS + GLOBALE SUCHE + EINSTELLUNGEN */}
+      {/* HEADER: 6 SAUBERE HAUPT-TABS + GLOBALE SUCHE + KONTO + EINSTELLUNGEN */}
       <header className={`sticky top-0 z-30 border-b ${darkMode ? 'bg-slate-900/95 border-slate-800' : 'bg-white/95 border-slate-200'}`}>
         <div className="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <button onClick={() => setActiveTab('start')} className="flex items-center gap-2 text-left">
@@ -1805,7 +2099,7 @@ export default function App() {
           </button>
 
           {/* Globale Suche */}
-          <div className="relative flex-1 max-w-xs min-w-[160px]">
+          <div className="relative flex-1 max-w-xs min-w-[150px]">
             <Search className={`w-3.5 h-3.5 absolute left-3 top-2.5 ${textMuted}`} />
             <input
               type="text"
@@ -1847,7 +2141,7 @@ export default function App() {
             )}
           </div>
 
-          {/* HUD & Settings */}
+          {/* HUD, Konto & Settings */}
           <div className="flex items-center gap-1.5 relative">
             <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-bold ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-red-50 border-red-200 text-red-900'}`}>
               <Heart className="w-3.5 h-3.5 text-red-700 fill-red-700" />
@@ -1857,6 +2151,28 @@ export default function App() {
               <Coins className="w-3.5 h-3.5 text-amber-600" />
               <span>{coins}</span>
             </div>
+
+            {authUser ? (
+              <button
+                onClick={handleLogout}
+                title={`Eingeloggt als ${dbProfile?.username || authUser.email}`}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline max-w-[90px] truncate">{dbProfile?.username || 'Konto'}</span>
+                {dbProfile?.role === 'admin' && <span className="px-1 rounded bg-red-800 text-[10px]">ADMIN</span>}
+                <LogOut className="w-3 h-3 opacity-80" />
+              </button>
+            ) : (
+              <button
+                onClick={() => { setAuthMode('login'); setAuthError(''); setAuthModalOpen(true); }}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Anmelden</span>
+              </button>
+            )}
+
             <button
               onClick={() => setSettingsOpen((o) => !o)}
               className={`p-2 rounded-lg border ${settingsOpen ? 'bg-red-800 text-white border-red-800' : darkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-50'}`}
@@ -1949,6 +2265,78 @@ export default function App() {
         </div>
       </header>
 
+      {/* LOGIN / REGISTRIERUNGS-MODAL */}
+      {authModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className={`max-w-md w-full rounded-2xl border p-6 shadow-2xl space-y-4 border-t-4 border-t-red-800 ${bgCard}`}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-extrabold text-base">
+                {authMode === 'login' ? 'Bei PulsNat anmelden' : 'Kostenloses Konto erstellen'}
+              </h2>
+              <button onClick={() => setAuthModalOpen(false)} aria-label="Schließen" className="p-1 rounded-lg">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className={`text-xs ${textMuted}`}>
+              Mit einem Konto wird dein Lernstand in der Cloud gesichert, du nimmst am Wochen-Ranking (+150 Coins für Platz 1) teil und kannst Admin-Rechte nutzen.
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setAuthError(''); }}
+                className={`py-2 rounded-xl text-xs font-bold border ${authMode === 'login' ? 'bg-red-800 text-white border-red-800' : ''}`}
+              >
+                Anmelden
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('register'); setAuthError(''); }}
+                className={`py-2 rounded-xl text-xs font-bold border ${authMode === 'register' ? 'bg-blue-700 text-white border-blue-700' : ''}`}
+              >
+                Registrieren
+              </button>
+            </div>
+            <form onSubmit={handleAuthSubmit} className="space-y-3">
+              {authMode === 'register' && (
+                <input
+                  type="text"
+                  required
+                  value={authUsername}
+                  onChange={(e) => setAuthUsername(e.target.value)}
+                  placeholder="Anzeigename für das Ranking..."
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
+                />
+              )}
+              <input
+                type="email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="E-Mail-Adresse..."
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Passwort (mind. 6 Zeichen)..."
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
+              />
+              {authError && <p className="text-xs font-bold text-red-700 dark:text-red-400">{authError}</p>}
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full py-2.5 rounded-xl bg-red-800 hover:bg-red-900 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                {authLoading ? 'Bitte warten...' : authMode === 'login' ? 'Einloggen' : 'Konto anlegen'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MAIN CONTENT */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
         {/* ============================================================== */}
@@ -1959,13 +2347,13 @@ export default function App() {
             <section className={`rounded-2xl border p-6 border-l-4 border-l-red-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 ${bgCard}`}>
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200">
-                  <ShieldCheck className="w-3.5 h-3.5" /> 100 % kostenlos · Ohne Anmeldung · TMSnat-Vorbereitung
+                  <ShieldCheck className="w-3.5 h-3.5" /> 100 % kostenlos · Optionales Cloud-Konto · TMSnat-Vorbereitung
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                   PulsNat – Dein strukturiertes Trainingsportal für den TMSnat.
                 </h1>
                 <p className={`max-w-2xl ${textMuted}`}>
-                  14 vollständige Lehrbuch-Kapitel mit eigenen Vektorgrafiken, interaktive Karteikarten, Endlos-Trainer, NC-Kompass für 36 staatliche Unis und sokratischer KI-Coach.
+                  14 vollständige Lehrbuch-Kapitel mit eigenen Vektorgrafiken, interaktive Karteikarten, Endlos-Trainer, NC-Kompass für 36 staatliche Unis, Wochen-Ranking und sokratischer KI-Coach.
                 </p>
                 <div className="flex flex-wrap gap-2.5">
                   <button onClick={() => setActiveTab('lehrbuch')} className="px-5 py-2.5 rounded-xl bg-red-800 hover:bg-red-900 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5">
@@ -1974,8 +2362,8 @@ export default function App() {
                   <button onClick={() => setActiveTab('kompass')} className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5">
                     <Compass className="w-4 h-4" /> NC-Kompass (36 Unis)
                   </button>
-                  <button onClick={() => setActiveTab('practice')} className={`px-4 py-2.5 rounded-xl border font-bold text-xs sm:text-sm ${darkMode ? 'border-slate-700' : 'border-slate-300'}`}>
-                    Direkt üben
+                  <button onClick={() => { setMoreTab('ranking'); setActiveTab('mehr'); }} className={`px-4 py-2.5 rounded-xl border font-bold text-xs sm:text-sm flex items-center gap-1.5 ${darkMode ? 'border-slate-700' : 'border-slate-300'}`}>
+                    <Trophy className="w-4 h-4 text-amber-500" /> Wochen-Ranking
                   </button>
                 </div>
               </div>
@@ -1986,8 +2374,8 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className={`lg:col-span-2 rounded-2xl border p-5 space-y-4 ${bgCard}`}>
                 <EkgProgressChart xp={xp} streak={streak} darkMode={darkMode} />
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span>Karrierestufe: <strong className="text-red-800 dark:text-red-400">{career.current.title}</strong> ({xp} XP)</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span>Karrierestufe: <strong className="text-red-800 dark:text-red-400">{career.current.title}</strong> ({xp} XP · Woche: {weeklyXp} XP)</span>
                   <span className={textMuted}>Lehrbuch: {completedChapters.length} / {CHAPTERS_DB.length} Kapitel</span>
                 </div>
                 <div className={`w-full h-2.5 rounded-full overflow-hidden ${darkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -2042,7 +2430,7 @@ export default function App() {
                       key={opt}
                       onClick={() => {
                         setProbeAns(idx);
-                        if (idx === 3) { SoundEngine.ok(); setXp((x) => x + 10); }
+                        if (idx === 3) { SoundEngine.ok(); addXpAndCoins(5, 10); }
                         else SoundEngine.err();
                       }}
                       className={`p-2.5 rounded-xl border-2 text-xs font-bold ${cls}`}
@@ -2054,7 +2442,7 @@ export default function App() {
               </div>
               {probeAns !== null && (
                 <div className={`p-3 rounded-xl text-xs ${probeAns === 3 ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200' : 'bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-200'}`}>
-                  <strong>{probeAns === 3 ? 'Richtig (+10 XP)!' : 'Nicht ganz:'}</strong> Im Gesetz von Hagen-Poiseuille steht der Radius in der 4. Potenz im Nenner (1 / 0,5^4 = 16).
+                  <strong>{probeAns === 3 ? 'Richtig (+10 XP, +5 Coins)!' : 'Nicht ganz:'}</strong> Im Gesetz von Hagen-Poiseuille steht der Radius in der 4. Potenz im Nenner (1 / 0,5^4 = 16).
                 </div>
               )}
             </section>
@@ -2072,8 +2460,7 @@ export default function App() {
             onMarkComplete={(id) => {
               if (!completedChapters.includes(id)) {
                 setCompletedChapters((p) => [...p, id]);
-                setXp((x) => x + 25);
-                setCoins((c) => c + 15);
+                addXpAndCoins(15, 25);
                 SoundEngine.win();
                 showToast(`Kapitel ${id} abgeschlossen (+25 XP, +15 Coins)!`);
               }
@@ -2115,7 +2502,7 @@ export default function App() {
             isStaff={isStaff}
             hearts={hearts}
             setHearts={setHearts}
-            onReward={(c, x) => { setCoins((v) => v + c); setXp((v) => v + x); }}
+            onReward={addXpAndCoins}
             onRecordError={recordError}
             bgCard={bgCard}
             darkMode={darkMode}
@@ -2163,12 +2550,13 @@ export default function App() {
         )}
 
         {/* ============================================================== */}
-        {/* 6. MEHR-BEREICH (FEHLERHEFT, SPIELE, COACH, BELOHNUNGEN, ADMIN)*/}
+        {/* 6. MEHR-BEREICH (RANKING, FEHLERHEFT, SPIELE, COACH, ADMIN)    */}
         {/* ============================================================== */}
         {activeTab === 'mehr' && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
               {[
+                { id: 'ranking', label: 'Wochen-Ranking', icon: Trophy },
                 { id: 'fehlerheft', label: `Fehlerheft (${errorBook.length})`, icon: BookMarked },
                 { id: 'games', label: 'Spiele', icon: Gamepad2 },
                 { id: 'coach', label: 'KI-Coach Puls', icon: MessageSquare },
@@ -2193,18 +2581,35 @@ export default function App() {
               })}
             </div>
 
+            {moreTab === 'ranking' && (
+              <WeeklyRankingView
+                weeklyRanking={weeklyRanking}
+                loading={rankingLoading}
+                currentUser={authUser}
+                weeklyXp={weeklyXp}
+                weekKey={weekKey}
+                onRefresh={() => fetchWeeklyRanking(authUser, dbProfile)}
+                onOpenAuth={() => { setAuthMode('register'); setAuthModalOpen(true); }}
+                bgCard={bgCard}
+                darkMode={darkMode}
+                textMuted={textMuted}
+              />
+            )}
+
             {moreTab === 'fehlerheft' && (
               <ErrorBookView
                 errorBook={errorBook}
                 setErrorBook={setErrorBook}
-                onReward={(c, x) => { setCoins((v) => v + c); setXp((v) => v + x); }}
+                onReward={addXpAndCoins}
                 bgCard={bgCard} darkMode={darkMode} textMuted={textMuted} showToast={showToast}
               />
             )}
 
             {moreTab === 'games' && (
               <GamesHub
-                coins={coins} setCoins={setCoins} setXp={setXp}
+                coins={coins}
+                onDeltaCoins={(d) => addXpAndCoins(d, 0)}
+                onDeltaXp={(x) => addXpAndCoins(0, x)}
                 pulsSkin={pulsSkin} highscores={highscores} setHighscores={setHighscores}
                 onRecordError={recordError} bgCard={bgCard} darkMode={darkMode} textMuted={textMuted} showToast={showToast}
               />
@@ -2243,7 +2648,7 @@ export default function App() {
                   <button
                     onClick={() => {
                       if (coins < 40) { SoundEngine.err(); showToast('40 Coins benötigt.'); return; }
-                      setCoins((c) => c - 40); setHearts(5); SoundEngine.win(); showToast('Herzen auf 5/5 aufgefüllt.');
+                      addXpAndCoins(-40, 0); setHearts(5); SoundEngine.win(); showToast('Herzen auf 5/5 aufgefüllt.');
                     }}
                     className="w-full py-2.5 rounded-xl bg-red-800 text-white font-bold text-xs"
                   >
@@ -2265,7 +2670,7 @@ export default function App() {
                         onClick={() => {
                           if (owned) { setPulsSkin(pulsSkin === sk ? 'classic' : sk); showToast('Skin gewechselt.'); return; }
                           if (coins < 80) { SoundEngine.err(); showToast('80 Coins benötigt.'); return; }
-                          setCoins((c) => c - 80); setUnlockedSkins((s) => [...s, sk]); setPulsSkin(sk); SoundEngine.win(); showToast('Skin freigeschaltet!');
+                          addXpAndCoins(-80, 0); setUnlockedSkins((s) => [...s, sk]); setPulsSkin(sk); SoundEngine.win(); showToast('Skin freigeschaltet!');
                         }}
                         className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-xs"
                       >
@@ -2278,37 +2683,27 @@ export default function App() {
             )}
 
             {moreTab === 'admin' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className={`rounded-2xl border p-5 space-y-3 ${bgCard}`}>
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-bold text-base">Server-Wartungsmodus</h2>
-                    <button
-                      onClick={() => setMaintenance((m) => !m)}
-                      className={`w-14 h-7 rounded-full p-1 ${maintenance ? 'bg-red-800' : 'bg-slate-300 dark:bg-slate-700'}`}
-                      aria-label="Wartungsmodus umschalten"
-                    >
-                      <div className={`w-5 h-5 rounded-full bg-white transition-transform ${maintenance ? 'translate-x-7' : ''}`} />
-                    </button>
-                  </div>
-                  <p className={`text-xs ${textMuted}`}>Sperrt die Mitglieder-Ansicht für Wartungsarbeiten.</p>
-                </div>
-                <div className={`rounded-2xl border p-5 space-y-3 ${bgCard}`}>
-                  <h2 className="font-bold text-base">Rollen-Vorschau</h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    {['Administrator', 'Mitglied'].map((r) => (
-                      <button key={r} onClick={() => setRole(r)} className={`py-2 rounded-xl text-xs font-bold border ${role === r ? 'bg-red-800 text-white border-red-800' : ''}`}>
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <AdminPanelView
+                isAdmin={isAdmin}
+                isModerator={isModerator}
+                maintenance={maintenance}
+                setMaintenance={setMaintenance}
+                allUsers={allUsers}
+                usersLoading={usersLoading}
+                onRefreshUsers={fetchAllUsers}
+                authUser={authUser}
+                onOpenAuth={() => { setAuthMode('login'); setAuthModalOpen(true); }}
+                bgCard={bgCard}
+                darkMode={darkMode}
+                textMuted={textMuted}
+                showToast={showToast}
+              />
             )}
           </div>
         )}
       </main>
 
-      {/* FOOTER (RECHTLICHE HINWEISE & DSGVO) */}
+      {/* FOOTER */}
       <footer
         className={`border-t py-6 px-4 text-xs ${
           darkMode ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'
@@ -2329,24 +2724,15 @@ export default function App() {
             </p>
           </div>
           <nav aria-label="Rechtliche Links" className="flex flex-wrap items-center gap-3 font-bold">
-            <button
-              onClick={() => openLegal('impressum')}
-              className="hover:text-red-800 dark:hover:text-red-400 underline underline-offset-4 py-1"
-            >
+            <button onClick={() => openLegal('impressum')} className="hover:text-red-800 dark:hover:text-red-400 underline underline-offset-4 py-1">
               Impressum
             </button>
             <span aria-hidden="true" className="opacity-40">·</span>
-            <button
-              onClick={() => openLegal('datenschutz')}
-              className="hover:text-blue-700 dark:hover:text-blue-400 underline underline-offset-4 py-1"
-            >
+            <button onClick={() => openLegal('datenschutz')} className="hover:text-blue-700 dark:hover:text-blue-400 underline underline-offset-4 py-1">
               Datenschutz
             </button>
             <span aria-hidden="true" className="opacity-40">·</span>
-            <button
-              onClick={() => openLegal('unabhaengigkeit')}
-              className="hover:text-blue-700 dark:hover:text-blue-400 underline underline-offset-4 py-1"
-            >
+            <button onClick={() => openLegal('unabhaengigkeit')} className="hover:text-blue-700 dark:hover:text-blue-400 underline underline-offset-4 py-1">
               Unabhängigkeitshinweis
             </button>
           </nav>
@@ -2356,6 +2742,222 @@ export default function App() {
       {toastMsg && (
         <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-lg border-l-4 border-l-blue-600">
           {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 6B. WOCHEN-RANKING & ADMIN-PANEL KOMPONENTEN
+// ============================================================================
+
+function WeeklyRankingView({ weeklyRanking, loading, currentUser, weeklyXp, weekKey, onRefresh, onOpenAuth, bgCard, darkMode, textMuted }) {
+  return (
+    <div className="space-y-4">
+      <div className={`rounded-2xl border p-6 border-t-4 border-t-amber-500 flex flex-wrap items-center justify-between gap-4 ${bgCard}`}>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-5 h-5 text-amber-500" />
+            <h1 className="text-xl font-extrabold">Wochen-Ranking ({weekKey})</h1>
+          </div>
+          <p className={`text-xs ${textMuted}`}>
+            Sammle durch Kapitel, Übungen und Spiele Wochen-XP. <strong>Platz 1 am Ende der Woche erhält automatisch +150 Extra-Coins!</strong>
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 text-xs font-extrabold">
+            Deine Wochen-XP: {weeklyXp} XP
+          </span>
+          <button onClick={onRefresh} className="px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Aktualisieren
+          </button>
+        </div>
+      </div>
+
+      {!currentUser && (
+        <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 border-l-4 border-l-blue-700 ${bgCard}`}>
+          <p className="text-xs font-semibold">
+            Melde dich kostenlos an, um im öffentlichen Wochen-Ranking zu erscheinen und die +150 Extra-Coins zu gewinnen.
+          </p>
+          <button onClick={onOpenAuth} className="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold">
+            Jetzt kostenlos teilnehmen
+          </button>
+        </div>
+      )}
+
+      <div className={`rounded-2xl border overflow-hidden ${bgCard}`}>
+        {loading ? (
+          <div className={`p-8 text-center text-xs ${textMuted}`}>Lade Rangliste...</div>
+        ) : weeklyRanking.length === 0 ? (
+          <div className={`p-8 text-center text-xs ${textMuted}`}>
+            In dieser Woche wurden noch keine XP eingetragen. Starte eine Übung, um Platz 1 zu übernehmen!
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {weeklyRanking.map((row, idx) => {
+              const isMe = currentUser && row.id === currentUser.id;
+              const name = row.username || row.email?.split('@')[0] || `Lernende/r #${idx + 1}`;
+              return (
+                <div
+                  key={row.id}
+                  className={`px-5 py-3.5 flex items-center justify-between text-xs ${
+                    isMe ? 'bg-blue-50/70 dark:bg-blue-950/30 font-extrabold' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`w-7 h-7 rounded-full flex items-center justify-center font-extrabold ${
+                        idx === 0
+                          ? 'bg-amber-400 text-slate-950'
+                          : idx === 1
+                          ? 'bg-slate-300 text-slate-900'
+                          : idx === 2
+                          ? 'bg-amber-700 text-white'
+                          : darkMode ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span>{name}</span>
+                        {isMe && <span className="px-1.5 py-0.5 rounded bg-blue-700 text-white text-[10px]">Du</span>}
+                        {idx === 0 && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">+150 Coins Kurs</span>}
+                      </div>
+                      <div className={`text-[11px] ${textMuted}`}>Gesamt: {row.xp ?? 0} XP</div>
+                    </div>
+                  </div>
+                  <div className="font-extrabold text-red-800 dark:text-red-400 text-sm">
+                    {row.weekly_xp ?? 0} XP
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AdminPanelView({ isAdmin, isModerator, maintenance, setMaintenance, allUsers, usersLoading, onRefreshUsers, authUser, onOpenAuth, bgCard, darkMode, textMuted, showToast }) {
+  const updateUserRole = async (userId, newRole) => {
+    if (!isAdmin) { showToast('Nur Admins dürfen Rollen ändern.'); return; }
+    const { error } = await supabase.from('profiles').update({ role: newRole }).eq('id', userId);
+    if (error) {
+      showToast('Fehler beim Aktualisieren der Rolle (RLS prüfen).');
+    } else {
+      SoundEngine.ok();
+      showToast(`Rolle auf "${newRole}" gesetzt.`);
+      onRefreshUsers();
+    }
+  };
+
+  const adjustUserCoins = async (userId, currentCoins, delta) => {
+    if (!isModerator) return;
+    const nextCoins = Math.max(0, (currentCoins ?? 0) + delta);
+    const { error } = await supabase.from('profiles').update({ coins: nextCoins }).eq('id', userId);
+    if (!error) {
+      SoundEngine.coin();
+      showToast(`Coins auf ${nextCoins} aktualisiert.`);
+      onRefreshUsers();
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={`rounded-2xl border p-5 space-y-3 ${bgCard}`}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-base">Lokaler Wartungsmodus</h2>
+            <button
+              onClick={() => setMaintenance((m) => !m)}
+              className={`w-14 h-7 rounded-full p-1 ${maintenance ? 'bg-red-800' : 'bg-slate-300 dark:bg-slate-700'}`}
+              aria-label="Wartungsmodus umschalten"
+            >
+              <div className={`w-5 h-5 rounded-full bg-white transition-transform ${maintenance ? 'translate-x-7' : ''}`} />
+            </button>
+          </div>
+          <p className={`text-xs ${textMuted}`}>Sperrt die Mitglieder-Ansicht für Wartungsarbeiten.</p>
+        </div>
+
+        <div className={`rounded-2xl border p-5 space-y-2 ${bgCard}`}>
+          <h2 className="font-bold text-base flex items-center gap-1.5">
+            <Shield className="w-4 h-4 text-red-800" /> Admin-Status
+          </h2>
+          {authUser ? (
+            <p className={`text-xs ${textMuted}`}>
+              Angemeldet als <strong>{authUser.email}</strong> · Berechtigung: <strong className="text-red-800 dark:text-red-400">{isAdmin ? 'Admin' : isModerator ? 'Moderator' : 'Mitglied'}</strong>
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <p className={`text-xs ${textMuted}`}>Nicht angemeldet.</p>
+              <button onClick={onOpenAuth} className="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-bold">Anmelden</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isModerator && (
+        <div className={`rounded-2xl border p-5 space-y-4 ${bgCard}`}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-extrabold text-base flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-700 dark:text-blue-400" /> Registrierte Nutzer &amp; Rollenverwaltung ({allUsers.length})
+            </h2>
+            <button onClick={onRefreshUsers} className="px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1">
+              <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} /> Laden
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-2 pr-3">Nutzer</th>
+                  <th className="py-2 px-3">Rolle</th>
+                  <th className="py-2 px-3">XP / Woche</th>
+                  <th className="py-2 px-3">Coins</th>
+                  <th className="py-2 pl-3 text-right">Aktionen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {allUsers.map((u) => (
+                  <tr key={u.id}>
+                    <td className="py-2.5 pr-3 font-bold">
+                      <div>{u.username || 'Ohne Namen'}</div>
+                      <div className={`text-[11px] font-normal ${textMuted}`}>{u.email || u.id.slice(0, 8)}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {isAdmin ? (
+                        <select
+                          value={u.role || 'user'}
+                          onChange={(e) => updateUserRole(u.id, e.target.value)}
+                          className={`px-2 py-1 rounded border text-xs font-bold ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-300'}`}
+                        >
+                          <option value="user">user</option>
+                          <option value="moderator">moderator</option>
+                          <option value="admin">admin</option>
+                        </select>
+                      ) : (
+                        <span className="font-bold">{u.role || 'user'}</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3">{u.xp ?? 0} / {u.weekly_xp ?? 0}</td>
+                    <td className="py-2.5 px-3 font-bold text-amber-600">{u.coins ?? 0}</td>
+                    <td className="py-2.5 pl-3 text-right space-x-1">
+                      <button
+                        onClick={() => adjustUserCoins(u.id, u.coins, 50)}
+                        className="px-2 py-1 rounded bg-blue-700 text-white font-bold"
+                      >
+                        +50 Coins
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -2380,7 +2982,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-      {/* Inhaltsverzeichnis */}
       <aside className={`rounded-2xl border p-4 space-y-2 h-fit ${bgCard}`}>
         <div className="font-extrabold text-sm flex items-center gap-1.5 mb-2">
           <Layers className="w-4 h-4 text-blue-700 dark:text-blue-400" /> Inhaltsverzeichnis (14 Kapitel)
@@ -2407,7 +3008,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
         </div>
       </aside>
 
-      {/* Kapitel-Inhalt */}
       <article className={`lg:col-span-3 rounded-2xl border p-6 space-y-6 ${bgCard}`}>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4 border-slate-200 dark:border-slate-800">
           <div>
@@ -2424,7 +3024,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           </div>
         </div>
 
-        {/* 1. Einstieg & 2. Kurzerklärung */}
         <div className={`p-4 rounded-xl border-l-4 border-l-red-800 ${darkMode ? 'bg-slate-950' : 'bg-red-50/50'}`}>
           <div className="text-xs font-extrabold text-red-800 dark:text-red-400 mb-1">1. Einstieg</div>
           <p className="text-sm leading-relaxed">{chapter.intro}</p>
@@ -2435,13 +3034,11 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           <p className={`leading-relaxed ${textMuted}`}>{chapter.simple}</p>
         </div>
 
-        {/* SVG-Illustration */}
         <figure className="space-y-2">
           <ChapterIllustration chapterId={chapter.id} ariaLabel={chapter.svgAria} darkMode={darkMode} />
           <figcaption className={`text-xs text-center font-semibold ${textMuted}`}>{chapter.svgCaption}</figcaption>
         </figure>
 
-        {/* 3. Schritt-für-Schritt */}
         <div>
           <h2 className="font-extrabold text-base mb-2">3. Schritt-für-Schritt-Erklärung</h2>
           <ol className="list-decimal pl-5 space-y-2 text-sm leading-relaxed">
@@ -2449,7 +3046,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           </ol>
         </div>
 
-        {/* 4. Beispiele & 5. Eselsbrücke */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className={`p-4 rounded-xl border ${darkMode ? 'bg-slate-950 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
             <h3 className="font-extrabold text-sm mb-2">4. Praxisbeispiele</h3>
@@ -2463,7 +3059,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           </div>
         </div>
 
-        {/* 6. Häufige Fehler & 7. Zusammenfassung */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className={`p-4 rounded-xl border ${darkMode ? 'bg-red-950/20 border-red-900' : 'bg-red-50/50 border-red-200'}`}>
             <h3 className="font-extrabold text-sm text-red-800 dark:text-red-400 mb-2">6. Häufige Fehler</h3>
@@ -2477,7 +3072,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           </div>
         </div>
 
-        {/* 8. Glossar */}
         <div>
           <h2 className="font-extrabold text-base mb-2">8. Glossar</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2489,7 +3083,6 @@ function LehrbuchView({ selectedChapterId, setSelectedChapterId, completedChapte
           </div>
         </div>
 
-        {/* Interaktive Flip-Karteikarten */}
         <div className={`p-5 rounded-2xl border-2 border-blue-700/40 space-y-3 ${darkMode ? 'bg-slate-950' : 'bg-blue-50/30'}`}>
           <div className="flex items-center justify-between text-xs font-bold">
             <span className="text-blue-800 dark:text-blue-400">Interaktive Karteikarte ({cardIdx + 1} / {chapter.flashcards.length})</span>
@@ -2525,7 +3118,6 @@ function PracticeAndTrainerView({ practiceSubTab, setPracticeSubTab, session, se
   const [hlMap, setHlMap] = useState({});
   const [faktenMem, setFaktenMem] = useState(null);
 
-  // Endlos-Trainer State
   const [genType, setGenType] = useState('math');
   const [genQ, setGenQ] = useState(() => generateMathTrainerQuestion(1));
   const [genSel, setGenSel] = useState(null);
@@ -3034,7 +3626,7 @@ function ErrorBookView({ errorBook, setErrorBook, onReward, bgCard, darkMode, te
   );
 }
 
-function GamesHub({ coins, setCoins, setXp, pulsSkin, highscores, setHighscores, onRecordError, bgCard, darkMode, textMuted, showToast }) {
+function GamesHub({ coins, onDeltaCoins, onDeltaXp, pulsSkin, highscores, setHighscores, onRecordError, bgCard, darkMode, textMuted, showToast }) {
   const [game, setGame] = useState(null);
   const [q, setQ] = useState(null);
   const [hour, setHour] = useState(0);
@@ -3056,8 +3648,8 @@ function GamesHub({ coins, setCoins, setXp, pulsSkin, highscores, setHighscores,
                   SoundEngine.ok();
                   const nextH = hour + 1;
                   setHour(nextH);
-                  setCoins((c) => c + 8);
-                  setXp((x) => x + 15);
+                  onDeltaCoins(8);
+                  onDeltaXp(15);
                   setHighscores((h) => ({ ...h, nachtschicht: Math.max(h.nachtschicht, nextH) }));
                   setQ(generateMathTrainerQuestion(Date.now()));
                 } else {
@@ -3092,7 +3684,7 @@ function GamesHub({ coins, setCoins, setXp, pulsSkin, highscores, setHighscores,
           <h2 className="font-extrabold text-base">Synapsen-Matrix</h2>
           <p className={`text-xs mt-1 ${textMuted}`}>Arbeitsgedächtnis-Training (10 Coins Einsatz).</p>
         </div>
-        <button onClick={() => { if (coins < 10) { showToast('10 Coins benötigt.'); return; } setCoins((c) => c - 10); setXp((x) => x + 20); SoundEngine.win(); showToast('Training abgeschlossen (+20 XP)!'); }} className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-xs">
+        <button onClick={() => { if (coins < 10) { showToast('10 Coins benötigt.'); return; } onDeltaCoins(-10); onDeltaXp(20); SoundEngine.win(); showToast('Training abgeschlossen (+20 XP)!'); }} className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-xs">
           Spielen (10 Coins)
         </button>
       </div>
@@ -3101,7 +3693,7 @@ function GamesHub({ coins, setCoins, setXp, pulsSkin, highscores, setHighscores,
           <h2 className="font-extrabold text-base">Triage-Rush</h2>
           <p className={`text-xs mt-1 ${textMuted}`}>30-Sekunden-Notaufnahme-Sortierung (10 Coins).</p>
         </div>
-        <button onClick={() => { if (coins < 10) { showToast('10 Coins benötigt.'); return; } setCoins((c) => c - 10); setXp((x) => x + 20); SoundEngine.win(); showToast('Triage-Runde beendet (+20 XP)!'); }} className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-xs">
+        <button onClick={() => { if (coins < 10) { showToast('10 Coins benötigt.'); return; } onDeltaCoins(-10); onDeltaXp(20); SoundEngine.win(); showToast('Triage-Runde beendet (+20 XP)!'); }} className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold text-xs">
           Spielen (10 Coins)
         </button>
       </div>
@@ -3233,7 +3825,6 @@ function LegalView({ section, setSection, bgCard, darkMode, textMuted }) {
         </div>
       </div>
 
-      {/* 1. DATENSCHUTZERKLÄRUNG (ALLE 7 PUNKTE) */}
       {section === 'datenschutz' && (
         <article className={`rounded-2xl border p-6 space-y-5 leading-relaxed ${bgCard}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 border-slate-200 dark:border-slate-800">
@@ -3257,68 +3848,35 @@ function LegalView({ section, setSection, bgCard, darkMode, textMuted }) {
           </section>
 
           <section className="space-y-1.5">
-            <h3 className="font-extrabold text-sm">2. Hosting und Server-Logfiles (Vercel Inc.)</h3>
+            <h3 className="font-extrabold text-sm">2. Hosting, Datenbank und Server-Logfiles</h3>
             <p className="text-xs">
-              Diese Website wird bei dem externen Dienstleister <strong>Vercel Inc.</strong> (440 N Barranca Ave #4133, Covina, CA 91723, USA) gehostet. Beim Aufruf der Website erfasst der Server automatisch technische Zugriffsdaten (Server-Logfiles), darunter IP-Adresse (in der Regel anonymisiert bzw. kurzfristig gespeichert), Datum und Uhrzeit des Abrufs, aufgerufene Seite, Browsertyp und Betriebssystem.
+              Diese Website wird bei <strong>Vercel Inc.</strong> gehostet und nutzt für optionale Nutzerkonten und Ranglisten den Datenbankdienst <strong>Supabase</strong>. Beim Aufruf erfasst der Server automatisch technische Zugriffsdaten (Server-Logfiles). Bei freiwilliger Registrierung werden E-Mail-Adresse, gewählter Anzeigename sowie Lernfortschritte gespeichert.
             </p>
-            <ul className={`list-disc pl-5 text-xs space-y-1 ${textMuted}`}>
-              <li><strong>Zweck &amp; Rechtsgrundlage:</strong> Gewährleistung eines stabilen, sicheren Betriebs und Abwehr von Angriffen (Art. 6 Abs. 1 lit. f DSGVO – berechtigtes Interesse).</li>
-              <li><strong>Drittlandtransfer:</strong> Die Datenübertragung in die USA erfolgt auf Grundlage des EU-U.S. Data Privacy Frameworks bzw. von EU-Standardvertragsklauseln.</li>
-            </ul>
           </section>
 
           <section className="space-y-1.5">
             <h3 className="font-extrabold text-sm">3. Lokale Speicherung im Browser (localStorage)</h3>
             <p className="text-xs">
-              PulsNat speichert deinen Lernfortschritt, dein Fehlerheft, deine Einstellungen (z. B. Dunkelmodus, Schriftgröße, Audio), deine gewählten Wunsch-Unis sowie Eingaben im NC-Kompass <strong>ausschließlich lokal auf deinem eigenen Endgerät</strong> im sogenannten <code className="font-mono">localStorage</code> deines Browsers.
+              Ohne Anmeldung speichert PulsNat deinen Lernfortschritt, dein Fehlerheft und Einstellungen <strong>ausschließlich lokal auf deinem eigenen Endgerät</strong> im <code className="font-mono">localStorage</code> deines Browsers.
             </p>
-            <ul className={`list-disc pl-5 text-xs space-y-1 ${textMuted}`}>
-              <li>Diese Daten werden <strong>nicht</strong> an unsere Server übertragen und können von dir jederzeit über die Browser-Einstellungen vollständig gelöscht werden.</li>
-              <li><strong>Rechtsgrundlage:</strong> Technisch notwendige Speicherung gemäß § 25 Abs. 2 Nr. 2 TDDDG sowie Art. 6 Abs. 1 lit. f DSGVO.</li>
-            </ul>
           </section>
 
           <section className="space-y-1.5">
             <h3 className="font-extrabold text-sm">4. Nutzung des KI-Lerncoachs „Puls“ (Google Gemini API)</h3>
             <p className="text-xs">
-              Wenn du den integrierten KI-Lerncoach „Puls“ aktiv nutzt, werden deine eingegebenen Nachrichten sowie der aktuelle Lernkontext (z. B. Ziel-Uni, Karrierestufe, Anzahl der Einträge im Fehlerheft) zur Generierung einer Antwort an die KI-Schnittstelle (<strong>Google Gemini API</strong>, Google Ireland Limited / Google LLC) übermittelt. Rechtsgrundlage ist deine freiwillige Nutzung bzw. Einwilligung (Art. 6 Abs. 1 lit. a und lit. b DSGVO).
-            </p>
-            <div className={`p-3 rounded-xl border-l-4 border-l-red-800 text-xs font-semibold ${darkMode ? 'bg-red-950/30 text-red-200' : 'bg-red-50 text-red-900'}`}>
-              Wichtiger Hinweis: Bitte gib im Chat mit dem KI-Coach keine sensiblen personenbezogenen Daten (wie deinen vollen Namen, deine Adresse oder persönliche Gesundheitsdaten) ein.
-            </div>
-          </section>
-
-          <section className="space-y-1.5">
-            <h3 className="font-extrabold text-sm">5. Keine Cookies, kein Tracking, keine Werbung</h3>
-            <p className="text-xs">
-              PulsNat verwendet <strong>keine</strong> Werbe-Cookies, kein nutzerübergreifendes Tracking und keine Analyse-Tools von Drittanbietern (wie Google Analytics). Die Plattform ist vollständig kostenlos und werbefrei.
+              Wenn du den KI-Lerncoach „Puls“ aktiv nutzt, werden deine eingegebenen Nachrichten sowie der aktuelle Lernkontext zur Generierung einer Antwort an die <strong>Google Gemini API</strong> übermittelt. Bitte gib dort keine sensiblen personenbezogenen Daten ein.
             </p>
           </section>
 
           <section className="space-y-1.5">
-            <h3 className="font-extrabold text-sm">6. Kontaktaufnahme per E-Mail</h3>
-            <p className="text-xs">
-              Wenn du uns per E-Mail kontaktierst, speichern wir deine E-Mail-Adresse und den Inhalt deiner Nachricht ausschließlich zur Bearbeitung deiner Anfrage (Art. 6 Abs. 1 lit. b bzw. lit. f DSGVO). Die Daten werden gelöscht, sobald deine Anfrage abschließend geklärt ist und keine gesetzlichen Aufbewahrungspflichten bestehen.
+            <h3 className="font-extrabold text-sm">5. Deine Rechte nach der DSGVO</h3>
+            <p className={`text-xs ${textMuted}`}>
+              Du hast jederzeit das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16 DSGVO), Löschung (Art. 17 DSGVO), Einschränkung der Verarbeitung (Art. 18 DSGVO), Datenübertragbarkeit (Art. 20 DSGVO), Widerspruch (Art. 21 DSGVO) sowie Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO).
             </p>
-          </section>
-
-          <section className="space-y-1.5">
-            <h3 className="font-extrabold text-sm">7. Deine Rechte nach der DSGVO</h3>
-            <p className="text-xs">Du hast jederzeit das Recht auf:</p>
-            <ul className={`list-disc pl-5 text-xs space-y-1 ${textMuted}`}>
-              <li><strong>Auskunft</strong> über deine verarbeiteten personenbezogenen Daten (Art. 15 DSGVO)</li>
-              <li><strong>Berichtigung</strong> unrichtiger Daten (Art. 16 DSGVO)</li>
-              <li><strong>Löschung</strong> deiner Daten (Art. 17 DSGVO)</li>
-              <li><strong>Einschränkung der Verarbeitung</strong> (Art. 18 DSGVO)</li>
-              <li><strong>Datenübertragbarkeit</strong> (Art. 20 DSGVO)</li>
-              <li><strong>Widerspruch</strong> gegen die Verarbeitung (Art. 21 DSGVO)</li>
-              <li><strong>Beschwerde</strong> bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO)</li>
-            </ul>
           </section>
         </article>
       )}
 
-      {/* 2. IMPRESSUM-VORLAGE (§ 5 DDG) */}
       {section === 'impressum' && (
         <article className={`rounded-2xl border p-6 space-y-4 leading-relaxed ${bgCard}`}>
           <h2 className="text-lg font-extrabold text-red-800 dark:text-red-400 border-b pb-3 border-slate-200 dark:border-slate-800">
@@ -3335,36 +3893,17 @@ function LegalView({ section, setSection, bgCard, darkMode, textMuted }) {
             <p>E-Mail: <span className="font-mono">[deine-kontakt-email@pulsnat.de]</span></p>
             <p>Website: <span className="font-mono">https://www.pulsnat.de</span></p>
           </div>
-          <div className="space-y-1 text-xs">
-            <h3 className="font-extrabold text-sm">Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h3>
-            <p className={textMuted}>[Vor- und Nachname, Anschrift wie oben]</p>
-          </div>
-          <div className={`p-3 rounded-xl border text-xs ${darkMode ? 'bg-blue-950/30 border-blue-900 text-blue-200' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
-            Hinweis vor Veröffentlichung: Bitte ersetze alle [Platzhalter] durch deine vollständigen, echten Betreiberdaten.
-          </div>
         </article>
       )}
 
-      {/* 3. MARKEN- UND UNABHÄNGIGKEITSHINWEIS */}
       {section === 'unabhaengigkeit' && (
         <article className={`rounded-2xl border p-6 space-y-4 leading-relaxed ${bgCard}`}>
           <h2 className="text-lg font-extrabold text-blue-800 dark:text-blue-400 border-b pb-3 border-slate-200 dark:border-slate-800">
             Marken- und Unabhängigkeitshinweis
           </h2>
           <p className="text-xs">
-            <strong>PulsNat (www.pulsnat.de)</strong> ist ein unabhängiges, privates, zu 100 % kostenloses und werbefreies Lern- und Trainingsprojekt zur Vorbereitung auf den medizinischen Eignungstest <strong>TMSnat</strong>.
+            <strong>PulsNat (www.pulsnat.de)</strong> ist ein unabhängiges, privates, kostenloses und werbefreies Lern- und Trainingsprojekt zur Vorbereitung auf den medizinischen Eignungstest <strong>TMSnat</strong>. Es besteht keine offizielle Verbindung zur ITB Consulting GmbH, tms-info.org oder hochschulstart.de.
           </p>
-          <div className={`p-4 rounded-xl border-l-4 border-l-red-800 space-y-2 text-xs ${darkMode ? 'bg-slate-950' : 'bg-red-50/60'}`}>
-            <p className="font-bold">Keine offizielle Verbindung:</p>
-            <p>
-              PulsNat steht in keinerlei geschäftlicher, organisatorischer oder offizieller Verbindung zur <strong>ITB Consulting GmbH</strong>, zur offiziellen Testseite <strong>tms-info.org</strong>, zur Stiftung für Hochschulzulassung (<strong>hochschulstart.de</strong>) oder zu einzelnen deutschen Universitäten.
-            </p>
-          </div>
-          <ul className={`list-disc pl-5 text-xs space-y-1.5 ${textMuted}`}>
-            <li>Alle Aufgaben, Lehrbuchtexte, Grafiken (SVG) und Übungsmodule wurden vollständig eigenständig für PulsNat erstellt und sind keine Originalaufgaben.</li>
-            <li>Alle Angaben im NC-Kompass sind unverbindliche Schätzungen auf Basis früherer TMS-Daten und stellen keine Zulassungsgarantie dar.</li>
-            <li>Verbindliche Informationen zu Terminen, Testaufbau, Fristen und Auswahlsatzungen findest du ausschließlich auf <strong>tms-info.org</strong>, <strong>hochschulstart.de</strong> und den Webseiten der jeweiligen Universitäten.</li>
-          </ul>
         </article>
       )}
     </div>
