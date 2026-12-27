@@ -4,7 +4,7 @@ import {
   BookOpen, Clock, Settings, Strikethrough, Search,
   ShieldCheck, X, Heart, Infinity as InfinityIcon, Coins,
   Lock, Check, Gamepad2, MessageSquare, User,
-  LogIn, LogOut, Megaphone, Zap, Sparkles, Compass, Music,
+  LogIn, LogOut, Megaphone, Sparkles, Music,
   Calendar, Play, Plus, Trash2, Users, Swords, Timer, RotateCcw, Info
 } from 'lucide-react';
 
@@ -20,9 +20,6 @@ import { TEXTBOOK_VOLUMES } from './data/textbookData';
 import LearningTools from './components/LearningTools';
 import ShopAndSocial from './components/ShopAndSocial';
 
-// ============================================================================
-// 0. SUPABASE & KONSTANTEN
-// ============================================================================
 const SUPABASE_URL = 'https://osydegblwwhvufwxzdek.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9zeWRlZ2Jsd3dodnVmd3h6ZGVrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxMTg4MjEsImV4cCI6MjExMzY5NDgyMX0.3U_bV-ETxZFY6lz1nv8ZvWu-ssRlhWH4rqRCOmebkVo';
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -55,7 +52,6 @@ const PLAN_DAYS = [
   { key: 'd7', label: 'Langer Tag' }
 ];
 
-// Exakter 3-Phasen-Lernplan nach deinem TMSnat-Lernplan (Seite 5–21)
 const DEFAULT_TMSNAT_PLAN = {
   phase1: {
     d1: [
@@ -169,7 +165,7 @@ const DEFAULT_TMSNAT_PLAN = {
       { id: 'p3-d6-2', title: 'Auswertung & Strategie-Check in „Die Anleitung“', actionType: 'book', targetId: 'guide', minutes: 30, done: false }
     ],
     d7: [
-      { id: 'p3-d7-1', title: 'Komplette TMSnat-Testtag-Simulation (3–4× im letzten Monat · Real-Zeitdruck)', actionType: 'sim', targetId: 'sim-full', minutes: 298, done: false }
+      { id: 'p3-d7-1', title: 'Komplette TMSnat-Testtag-Simulation (3–4× im letzten Monat · 298 Min.)', actionType: 'sim', targetId: 'sim-full', minutes: 298, done: false }
     ]
   }
 };
@@ -494,7 +490,6 @@ export default function App() {
   const [unlockedItems, setUnlockedItems] = useState(() => (Array.isArray(saved.unlockedItems) ? saved.unlockedItems : ['classic']));
   const [avatarConfig, setAvatarConfig] = useState(() => saved.avatarConfig || { skin: '#F1C27D', hair: '#1E293B', hairStyle: 'short', coat: 'white', accessory: 'stetho', frame: 'none', title: 'Ersthelfer' });
 
-  // Strikter 3-Phasen-TMSnat-Lernplan State
   const [tmsPlan, setTmsPlan] = useState(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) || 'null');
@@ -503,15 +498,14 @@ export default function App() {
       return DEFAULT_TMSNAT_PLAN;
     }
   });
-  const [planPhase, setPlanPhase] = useState('phase2'); // phase1 | phase2 | phase3
+  const [planPhase, setPlanPhase] = useState('phase2');
   const [selectedDay, setSelectedDay] = useState('d1');
   const [newBlockTitle, setNewBlockTitle] = useState('');
   const [newBlockAction, setNewBlockAction] = useState('subtest');
   const [newBlockTarget, setNewBlockTarget] = useState('nat');
   const [newBlockMinutes, setNewBlockMinutes] = useState(30);
-  const [activeBlockTimer, setActiveBlockTimer] = useState(null); // { phase, dayKey, blockId, title, secondsLeft }
+  const [activeBlockTimer, setActiveBlockTimer] = useState(null);
 
-  // Freunde & Duell State
   const [friends, setFriends] = useState(() => {
     try { return JSON.parse(localStorage.getItem(FRIENDS_STORAGE_KEY) || '[]'); } catch { return []; }
   });
@@ -560,7 +554,6 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(tmsPlan)); } catch {} }, [tmsPlan]);
   useEffect(() => { try { localStorage.setItem(FRIENDS_STORAGE_KEY, JSON.stringify(friends)); } catch {} }, [friends]);
 
-  // Timer für gestarteten Lernplan-Block
   useEffect(() => {
     if (!activeBlockTimer) return;
     const id = setInterval(() => {
@@ -749,7 +742,6 @@ export default function App() {
 
   const startSimulation = (tier) => startSubtest(`sim-${tier}`, 'exam');
 
-  // Direkter 1-Klick-Sprung aus dem TMSnat-Lernplan ins passende Modul + Timer
   const launchPlanBlock = (phaseKey, dayKey, block) => {
     SoundEngine.click();
     setActiveBlockTimer({ phase: phaseKey, dayKey, blockId: block.id, title: block.title, secondsLeft: (block.minutes || 30) * 60 });
@@ -994,7 +986,6 @@ export default function App() {
           </div>
         )}
 
-        {/* STRIKTER 3-PHASEN-TMSNAT-LERNPLAN & KALENDER */}
         {activeTab === 'plan' && (
           <div className="space-y-5">
             <div className={`rounded-2xl border p-5 space-y-4 ${theme.card}`}>
@@ -1010,7 +1001,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Phasen-Auswahl */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
                 {[
                   { id: 'phase1', title: 'Phase 1 – Lernphase (1–2 Monate)', sub: 'Ca. 40 Lerntage · 1,5–2,5 h/Tag · Mind. 25 Seiten/Tag + 15–50 Lernkarten + Die Anleitung' },
@@ -1024,7 +1014,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Phasen-spezifische Regeln aus dem PDF */}
               <div className={`p-3.5 rounded-xl border text-xs flex items-start gap-2 ${theme.sub}`}>
                 <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
                 <div>
@@ -1035,7 +1024,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 7-Tage-Leiste (Tag 1 – Tag 6 + Langer Tag) */}
             <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
               {PLAN_DAYS.map((d) => {
                 const list = (tmsPlan[planPhase] && tmsPlan[planPhase][d.key]) || [];
@@ -1050,7 +1038,6 @@ export default function App() {
               })}
             </div>
 
-            {/* Tagesplan-Liste + eigenen Block hinzufügen */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <div className={`lg:col-span-2 rounded-2xl border p-5 space-y-3 ${theme.card}`}>
                 <div className="flex justify-between items-center">
@@ -1120,7 +1107,6 @@ export default function App() {
           </div>
         )}
 
-        {/* FREUNDE & DUELL */}
         {activeTab === 'duel' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className={`rounded-2xl border p-5 space-y-4 ${theme.card}`}>
