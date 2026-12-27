@@ -48,7 +48,7 @@ export default function LearningTools({
   const [toolTab, setToolTab] = useState('plan');
 
   // 2-Modi-NC-Kompass
-  const [ncMode, setNcMode] = useState('target'); // 'target' | 'chance'
+  const [ncMode, setNcMode] = useState('target');
   const [abiInput, setAbiInput] = useState('1.5');
   const [tmsPrInput, setTmsPrInput] = useState('78');
   const [hasTraining, setHasTraining] = useState(false);
@@ -177,14 +177,14 @@ export default function LearningTools({
 
       {toolTab === 'plan' && (
         <div className="space-y-5">
-          <div className={`rounded-2xl border p-5 space-y-4 ${cardCls}`}>
+          <div className={`rounded-2xl border p-5 space-y-4 overflow-hidden ${cardCls}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-extrabold text-base flex items-center gap-2">
                 <Flame className="w-4 h-4 text-red-700" /> 12-Wochen-Aktivitäts-Heatmap
               </h2>
               <span className={`text-xs font-semibold ${mutedCls}`}>Kapitel abgeschlossen: {completedChapters.length}</span>
             </div>
-            <div className="grid grid-cols-14 sm:grid-cols-28 gap-1">
+            <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] sm:grid-cols-[repeat(28,minmax(0,1fr))] gap-1.5 w-full">
               {heatmapCells.map((c) => {
                 const color =
                   c.level === 0 ? (darkMode ? 'bg-slate-800' : 'bg-slate-100')
@@ -192,8 +192,23 @@ export default function LearningTools({
                   : c.level === 2 ? 'bg-red-400'
                   : c.level === 3 ? 'bg-red-600'
                   : 'bg-red-800';
-                return <div key={c.idx} className={`h-3.5 rounded-sm ${color}`} title={`Tag ${c.idx + 1}: Intensität ${c.level}/4`} />;
+                return (
+                  <div
+                    key={c.idx}
+                    className={`h-4 w-full rounded-[3px] ${color}`}
+                    title={`Tag ${c.idx + 1}: Intensität ${c.level}/4`}
+                  />
+                );
               })}
+            </div>
+            <div className={`flex items-center justify-end gap-1.5 text-[11px] ${mutedCls}`}>
+              <span>Wenig</span>
+              <span className={`w-3 h-3 rounded-[2px] ${darkMode ? 'bg-slate-800' : 'bg-slate-100'}`} />
+              <span className="w-3 h-3 rounded-[2px] bg-red-200" />
+              <span className="w-3 h-3 rounded-[2px] bg-red-400" />
+              <span className="w-3 h-3 rounded-[2px] bg-red-600" />
+              <span className="w-3 h-3 rounded-[2px] bg-red-800" />
+              <span>Viel</span>
             </div>
           </div>
 
