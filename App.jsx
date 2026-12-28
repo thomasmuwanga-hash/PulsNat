@@ -5,7 +5,7 @@ import {
   ShieldCheck, X, Heart, Infinity as InfinityIcon, Coins,
   Lock, Check, Gamepad2, MessageSquare, User,
   LogIn, LogOut, Megaphone, Sparkles, Music,
-  Calendar, Play, Plus, Trash2, Users, Swords, Timer, RotateCcw, Info
+  Calendar, Play, Plus, Trash2, Users, Swords, Timer, RotateCcw, Info, ArrowLeft, Trophy
 } from 'lucide-react';
 
 import { SoundEngine } from './utils/audioEngine';
@@ -197,6 +197,37 @@ function swToPr(sw) {
   const d = 0.3989423 * Math.exp((-z * z) / 2);
   const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
   return Math.min(99, Math.max(1, Math.round((z > 0 ? 1 - p : p) * 100)));
+}
+
+function MiniAvatar({ config = {}, size = 64 }) {
+  const skin = config.skin || '#F1C27D';
+  const hair = config.hair || '#1E293B';
+  const coatColor = config.coat === 'blue' ? '#1D4ED8' : config.coat === 'green' ? '#059669' : config.coat === 'red' ? '#991B1B' : '#FFFFFF';
+  const coatStroke = config.coat === 'white' || !config.coat ? '#CBD5E1' : '#0F172A';
+  const frameStroke = config.frame === 'gold' ? '#F59E0B' : config.frame === 'blue' ? '#2563EB' : '#991B1B';
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 80 80" fill="none" role="img" aria-label="Dein Charakter" className="shrink-0">
+      <circle cx="40" cy="40" r="37" fill="#F1F5F9" stroke={frameStroke} strokeWidth="3" />
+      <path d="M18 72 C20 55 28 50 40 50 C52 50 60 55 62 72 Z" fill={coatColor} stroke={coatStroke} strokeWidth="2" />
+      <path d="M35 50 L40 62 L45 50" fill="#1E293B" opacity="0.15" />
+      <circle cx="40" cy="34" r="15" fill={skin} />
+      <path d="M25 32 C25 18 55 18 55 32 C52 24 28 24 25 32 Z" fill={hair} />
+      <circle cx="34.5" cy="34" r="2.1" fill="#0F172A" />
+      <circle cx="45.5" cy="34" r="2.1" fill="#0F172A" />
+      <path d="M35 40.5 Q40 44.5 45 40.5" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" />
+      {config.accessory === 'stetho' && (
+        <path d="M32 51 C32 60 48 60 48 51" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+      )}
+      {config.accessory === 'glasses' && (
+        <>
+          <rect x="29" y="30.5" width="9" height="6.5" rx="2" stroke="#0F172A" strokeWidth="1.6" />
+          <rect x="42" y="30.5" width="9" height="6.5" rx="2" stroke="#0F172A" strokeWidth="1.6" />
+          <line x1="38" y1="33.5" x2="42" y2="33.5" stroke="#0F172A" strokeWidth="1.6" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 function PulsMascot({ mood = 'neutral', size = 44, className = '' }) {
@@ -530,6 +561,8 @@ export default function App() {
   const [nightQ, setNightQ] = useState(null);
   const [nightHour, setNightHour] = useState(0);
   const [matrixLevel, setMatrixLevel] = useState(1);
+  const [matrixScore, setMatrixScore] = useState(0);
+  const [matrixHighscore, setMatrixHighscore] = useState(() => Number(saved.matrixHighscore) || 0);
   const [matrixPattern, setMatrixPattern] = useState([]);
   const [matrixShowing, setMatrixShowing] = useState(false);
   const [matrixPicked, setMatrixPicked] = useState([]);
@@ -547,7 +580,7 @@ export default function App() {
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3500);
+    setTimeout(() => setToastMsg(''), 4000);
   }, []);
 
   useEffect(() => { SoundEngine.configure({ masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack }); }, [masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack]);
@@ -588,7 +621,8 @@ export default function App() {
 
   const fetchAppSettings = useCallback(async () => {
     try {
-      const { data } = await supabase.from('app_settings').select('*').eq('id', 1).maybeSingle();
+      const { data, error } = await supabase.from('app_settings').select('*').eq('id', 1).maybeSingle();
+      if (error) console.error('app_settings Fehler:', error.message);
       if (data) { setMaintenanceMode(Boolean(data.maintenance_mode)); setAnnouncement(data.announcement || ''); }
     } catch {}
   }, []);
@@ -602,10 +636,11 @@ export default function App() {
 
   const fetchFeedback = useCallback(async () => {
     try {
-      const { data } = await supabase.from('feedback_reports').select('*').order('created_at', { ascending: false }).limit(50);
+      const { data, error } = await supabase.from('feedback_reports').select('*').order('created_at', { ascending: false }).limit(50);
+      if (error) { showToast(`Feedback-Ladefehler: ${error.message}`); return; }
       if (Array.isArray(data)) setFeedbackList(data);
     } catch {}
-  }, []);
+  }, [showToast]);
 
   const loadUserProfile = useCallback(async (user) => {
     if (!user) { setDbProfile(null); return; }
@@ -645,11 +680,26 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ themeKey, fontSize, timeFactor, masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack, xp, coins, hearts, weeklyXp, weeklyWins, weekKey, jokers, streakShields, unlockedItems, avatarConfig, completedChapters, errorBook }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ themeKey, fontSize, timeFactor, masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack, xp, coins, hearts, weeklyXp, weeklyWins, weekKey, jokers, streakShields, unlockedItems, avatarConfig, completedChapters, errorBook, matrixHighscore }));
     } catch {}
-  }, [themeKey, fontSize, timeFactor, masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack, xp, coins, hearts, weeklyXp, weeklyWins, weekKey, jokers, streakShields, unlockedItems, avatarConfig, completedChapters, errorBook]);
+  }, [themeKey, fontSize, timeFactor, masterMute, musicEnabled, sfxEnabled, musicVolume, sfxVolume, currentTrack, xp, coins, hearts, weeklyXp, weeklyWins, weekKey, jokers, streakShields, unlockedItems, avatarConfig, completedChapters, errorBook, matrixHighscore]);
 
-  const syncProfile = useCallback(async (patch) => { if (!authUser) return; try { await supabase.from('profiles').update(patch).eq('id', authUser.id); } catch {} }, [authUser]);
+  const syncProfile = useCallback(async (patch, notifySuccess = false) => {
+    if (!authUser) {
+      if (notifySuccess) showToast('Nur lokal gespeichert (bitte einloggen für Sync).');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('profiles').update(patch).eq('id', authUser.id);
+      if (error) {
+        showToast(`Datenbank-Fehler: ${error.message}`);
+      } else if (notifySuccess) {
+        showToast('In Datenbank gespeichert ✓');
+      }
+    } catch (err) {
+      showToast(`Sync-Fehler: ${err?.message || 'Unbekannt'}`);
+    }
+  }, [authUser, showToast]);
 
   const addXpAndCoins = useCallback((coinDelta, xpDelta) => {
     const curWeek = getCurrentWeekKey();
@@ -862,6 +912,7 @@ export default function App() {
   const currentVolume = TEXTBOOK_VOLUMES.find((v) => v.id === selectedVolId) || TEXTBOOK_VOLUMES[0];
   const currentChapter = currentVolume.chapters.find((c) => c.id === selectedChapId) || currentVolume.chapters[0];
   const letters = ['A', 'B', 'C', 'D', 'E'];
+  const volCompletedCount = currentVolume.chapters.filter((ch) => completedChapters.includes(ch.id)).length;
 
   return (
     <div className={`min-h-screen flex flex-col font-sans ${theme.main} ${textSizeCls}`}>
@@ -937,7 +988,7 @@ export default function App() {
               { id: 'tools', label: 'Lern-Tools' },
               { id: 'shop', label: 'Shop & Rank' },
               { id: 'games', label: 'Games' }
-            ].map((t) => <button key={t.id} type="button" onClick={() => { SoundEngine.click(); setActiveTab(t.id); }} className={`py-2 px-1.5 rounded-lg text-[11px] font-bold text-center ${activeTab === t.id ? 'bg-red-800 text-white' : theme.sub}`}>{t.label}</button>)}
+            ].map((t) => <button key={t.id} type="button" onClick={() => { SoundEngine.click(); if (t.id === 'games') setGameMode(null); setActiveTab(t.id); }} className={`py-2 px-1.5 rounded-lg text-[11px] font-bold text-center ${activeTab === t.id ? 'bg-red-800 text-white' : theme.sub}`}>{t.label}</button>)}
           </nav>
         </div>
       </header>
@@ -975,7 +1026,17 @@ export default function App() {
                   <button type="button" onClick={() => setActiveTab('duel')} className="px-4 py-2.5 rounded-xl border font-bold text-xs flex items-center gap-1.5"><Swords className="w-4 h-4 text-blue-700" /> Freunde & Duell</button>
                 </div>
               </div>
-              <PulsMascot mood="happy" size={84} className="self-center" />
+              <div className="flex items-center gap-4 self-center">
+                <button type="button" onClick={() => setActiveTab('shop')} className={`p-3 rounded-2xl border flex items-center gap-3 text-left hover:border-red-800 transition ${theme.sub}`} title="Charakter bearbeiten">
+                  <MiniAvatar config={avatarConfig} size={64} />
+                  <div className="text-xs">
+                    <div className="font-extrabold">{dbProfile?.username || 'Dein Charakter'}</div>
+                    <div className="text-[11px] font-bold text-red-800 dark:text-red-400">{avatarConfig.title || 'Ersthelfer'}</div>
+                    <div className={`text-[10px] mt-0.5 ${theme.muted}`}>Im Editor anpassen →</div>
+                  </div>
+                </button>
+                <PulsMascot mood="happy" size={76} className="hidden sm:block" />
+              </div>
             </section>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className={`rounded-2xl border p-4 ${theme.card}`}><div className={`text-xs font-bold ${theme.muted}`}>Aktuelle Phase erledigt</div><div className="text-2xl font-extrabold text-emerald-600 mt-1">{phaseStats.doneMin} / {phaseStats.plannedMin} Min.</div></div>
@@ -1176,7 +1237,11 @@ export default function App() {
               ))}
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
-              <aside className={`rounded-2xl border p-4 space-y-1.5 h-fit ${theme.card}`}>
+              <aside className={`rounded-2xl border p-4 space-y-2 h-fit ${theme.card}`}>
+                <div className="flex items-center justify-between text-[11px] font-extrabold pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <span>Kapitel-Checkliste</span>
+                  <span className="text-emerald-600">{volCompletedCount}/{currentVolume.chapters.length} ✓</span>
+                </div>
                 {currentVolume.chapters.map((ch) => (
                   <button key={ch.id} type="button" onClick={() => { SoundEngine.click(); setSelectedChapId(ch.id); }} className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 ${ch.id === currentChapter.id ? 'bg-blue-700 text-white' : theme.sub}`}>
                     <span className="truncate">{ch.title}</span>
@@ -1323,13 +1388,69 @@ export default function App() {
         )}
 
         {activeTab === 'shop' && (
-          <ShopAndSocial darkMode={isDark} supabase={supabase} authUser={authUser} isStaff={isStaff} coins={coins} xp={xp} weeklyXp={weeklyXp} weeklyWins={weeklyWins} jokers={jokers} streakShields={streakShields} unlockedItems={unlockedItems} avatarConfig={avatarConfig} onUpdateAvatar={(cfg) => { setAvatarConfig(cfg); syncProfile({ avatar_config: cfg }); }} onBuyItem={handleBuyItem} ranking={ranking} onRefreshRanking={fetchRanking} maintenanceMode={maintenanceMode} announcement={announcement} onSaveAppSettings={async (patch) => { await supabase.from('app_settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1); setMaintenanceMode(Boolean(patch.maintenance_mode)); setAnnouncement(patch.announcement || ''); }} feedbackList={feedbackList} onSubmitFeedback={async ({ category, page, message }) => { await supabase.from('feedback_reports').insert({ user_id: authUser?.id || null, user_email: authUser?.email || 'Gast', username: dbProfile?.username || 'Tester', category, page, message }); SoundEngine.win(); showToast('Feedback gespeichert.'); if (isStaff) fetchFeedback(); }} onMarkFeedbackDone={async (id, status) => { await supabase.from('feedback_reports').update({ status }).eq('id', id); fetchFeedback(); }} onShowToast={showToast} />
+          <ShopAndSocial
+            darkMode={isDark}
+            supabase={supabase}
+            authUser={authUser}
+            isStaff={isStaff}
+            coins={coins}
+            xp={xp}
+            weeklyXp={weeklyXp}
+            weeklyWins={weeklyWins}
+            jokers={jokers}
+            streakShields={streakShields}
+            unlockedItems={unlockedItems}
+            avatarConfig={avatarConfig}
+            onUpdateAvatar={(cfg) => { setAvatarConfig(cfg); syncProfile({ avatar_config: cfg }, true); }}
+            onBuyItem={handleBuyItem}
+            ranking={ranking}
+            onRefreshRanking={fetchRanking}
+            maintenanceMode={maintenanceMode}
+            announcement={announcement}
+            onSaveAppSettings={async (patch) => {
+              const { error } = await supabase.from('app_settings').upsert({ id: 1, ...patch, updated_at: new Date().toISOString() });
+              if (error) {
+                SoundEngine.err();
+                showToast(`Banner-Fehler: ${error.message}`);
+                return;
+              }
+              setMaintenanceMode(Boolean(patch.maintenance_mode));
+              setAnnouncement(patch.announcement || '');
+              SoundEngine.win();
+              showToast('Admin-Einstellungen & Banner gespeichert ✓');
+            }}
+            feedbackList={feedbackList}
+            onSubmitFeedback={async ({ category, page, message }) => {
+              const { error } = await supabase.from('feedback_reports').insert({ user_id: authUser?.id || null, user_email: authUser?.email || 'Gast', username: dbProfile?.username || 'Tester', category, page, message });
+              if (error) {
+                SoundEngine.err();
+                showToast(`Feedback-Fehler: ${error.message}`);
+                return;
+              }
+              SoundEngine.win();
+              showToast('Feedback erfolgreich gesendet ✓');
+              if (isStaff) fetchFeedback();
+            }}
+            onMarkFeedbackDone={async (id, status) => {
+              const { error } = await supabase.from('feedback_reports').update({ status }).eq('id', id);
+              if (error) { showToast(`Status-Fehler: ${error.message}`); return; }
+              fetchFeedback();
+            }}
+            onShowToast={showToast}
+          />
         )}
 
         {activeTab === 'games' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="space-y-3">
-              <h2 className="font-extrabold text-base flex items-center gap-2"><Gamepad2 className="w-5 h-5 text-red-700" /> Klinik-Mini-Games</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-extrabold text-base flex items-center gap-2"><Gamepad2 className="w-5 h-5 text-red-700" /> Klinik-Mini-Games</h2>
+                {gameMode && (
+                  <button type="button" onClick={() => { SoundEngine.click(); setGameMode(null); }} className="px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 hover:bg-red-800 hover:text-white transition">
+                    <ArrowLeft className="w-3.5 h-3.5" /> Zurück zur Auswahl
+                  </button>
+                )}
+              </div>
               {gameMode === 'nachtschicht' && nightQ && (
                 <div className={`rounded-2xl border p-5 space-y-3 ${theme.card}`}>
                   <div className="flex justify-between text-xs font-bold"><span>Nachtschicht · {nightHour}/12</span><button type="button" onClick={() => setGameMode(null)} className="underline">Beenden</button></div>
@@ -1339,11 +1460,38 @@ export default function App() {
               )}
               {gameMode === 'matrix' && (
                 <div className={`rounded-2xl border p-5 space-y-3 text-center ${theme.card}`}>
-                  <div className="flex justify-between text-xs font-bold"><span>Synapsen-Matrix · Level {matrixLevel}</span><button type="button" onClick={() => setGameMode(null)} className="underline">Beenden</button></div>
+                  <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-bold">
+                    <span>Synapsen-Matrix · Level {matrixLevel}</span>
+                    <span className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-400">Score: {matrixScore}</span>
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center gap-1"><Trophy className="w-3 h-3" /> Best: {matrixHighscore}</span>
+                    </span>
+                  </div>
                   <div className="grid grid-cols-4 gap-2 max-w-[240px] mx-auto">
                     {Array.from({ length: 16 }, (_, i) => {
                       const active = (matrixShowing && matrixPattern.includes(i)) || matrixPicked.includes(i);
-                      return <button key={i} type="button" disabled={matrixShowing} onClick={() => { if (matrixPattern.includes(i)) { SoundEngine.ok(); const next = [...new Set([...matrixPicked, i])]; setMatrixPicked(next); if (next.length === matrixPattern.length) { addXpAndCoins(12, 20); const nl = matrixLevel + 1; const s = new Set(); while (s.size < Math.min(8, 2 + nl)) s.add(Math.floor(Math.random() * 16)); setMatrixLevel(nl); setMatrixPattern(Array.from(s)); setMatrixPicked([]); setMatrixShowing(true); setTimeout(() => setMatrixShowing(false), 1400); } } else { SoundEngine.err(); setGameMode(null); } }} className={`aspect-square rounded-xl border ${active ? 'bg-blue-700' : theme.sub}`} />;
+                      return <button key={i} type="button" disabled={matrixShowing} onClick={() => {
+                        if (matrixPattern.includes(i)) {
+                          SoundEngine.ok();
+                          const next = [...new Set([...matrixPicked, i])];
+                          setMatrixPicked(next);
+                          if (next.length === matrixPattern.length) {
+                            const nextScore = matrixScore + matrixLevel * 10;
+                            setMatrixScore(nextScore);
+                            if (nextScore > matrixHighscore) setMatrixHighscore(nextScore);
+                            addXpAndCoins(12, 20);
+                            const nl = matrixLevel + 1;
+                            const s = new Set();
+                            while (s.size < Math.min(8, 2 + nl)) s.add(Math.floor(Math.random() * 16));
+                            setMatrixLevel(nl); setMatrixPattern(Array.from(s)); setMatrixPicked([]); setMatrixShowing(true);
+                            setTimeout(() => setMatrixShowing(false), 1400);
+                          }
+                        } else {
+                          SoundEngine.err();
+                          showToast(`Synapsen-Matrix beendet! Score: ${matrixScore}`);
+                          setGameMode(null);
+                        }
+                      }} className={`aspect-square rounded-xl border ${active ? 'bg-blue-700' : theme.sub}`} />;
                     })}
                   </div>
                 </div>
@@ -1360,7 +1508,7 @@ export default function App() {
               {!gameMode && (
                 <div className="space-y-3">
                   <button type="button" onClick={() => { setNightHour(0); setNightQ(buildSubtestSession('quanti', 1)[0]); setGameMode('nachtschicht'); }} className={`w-full p-4 rounded-2xl border text-left flex justify-between items-center ${theme.card}`}><div><div className="font-extrabold text-sm">Nachtschicht</div><div className={`text-xs ${theme.muted}`}>12 Stunden Klinik-Rechenfälle</div></div><span className="px-3 py-1.5 rounded-xl bg-red-800 text-white text-xs font-bold">Start</span></button>
-                  <button type="button" onClick={() => { const s = new Set(); while (s.size < 3) s.add(Math.floor(Math.random() * 16)); setMatrixLevel(1); setMatrixPattern(Array.from(s)); setMatrixPicked([]); setMatrixShowing(true); setGameMode('matrix'); setTimeout(() => setMatrixShowing(false), 1400); }} className={`w-full p-4 rounded-2xl border text-left flex justify-between items-center ${theme.card}`}><div><div className="font-extrabold text-sm">Synapsen-Matrix (4×4)</div><div className={`text-xs ${theme.muted}`}>Visuelles Arbeitsgedächtnis</div></div><span className="px-3 py-1.5 rounded-xl bg-blue-700 text-white text-xs font-bold">Start</span></button>
+                  <button type="button" onClick={() => { const s = new Set(); while (s.size < 3) s.add(Math.floor(Math.random() * 16)); setMatrixLevel(1); setMatrixScore(0); setMatrixPattern(Array.from(s)); setMatrixPicked([]); setMatrixShowing(true); setGameMode('matrix'); setTimeout(() => setMatrixShowing(false), 1400); }} className={`w-full p-4 rounded-2xl border text-left flex justify-between items-center ${theme.card}`}><div><div className="font-extrabold text-sm">Synapsen-Matrix (4×4)</div><div className={`text-xs ${theme.muted}`}>Visuelles Arbeitsgedächtnis · Highscore: {matrixHighscore}</div></div><span className="px-3 py-1.5 rounded-xl bg-blue-700 text-white text-xs font-bold">Start</span></button>
                   <button type="button" onClick={() => { setTriageTime(30); setTriageScore(0); setTriageCase(TRIAGE_CASES[0]); setGameMode('triage'); }} className={`w-full p-4 rounded-2xl border text-left flex justify-between items-center ${theme.card}`}><div><div className="font-extrabold text-sm">Triage-Rush (30s)</div><div className={`text-xs ${theme.muted}`}>Notaufnahme-Priorisierung</div></div><span className="px-3 py-1.5 rounded-xl bg-blue-700 text-white text-xs font-bold">Start</span></button>
                 </div>
               )}
