@@ -16,7 +16,7 @@ import {
   generateFaktenQuestions,
   markQuestionSeen
 } from './utils/taskGenerators';
-import { TEXTBOOK_VOLUMES } from './data/textbookData';
+import { TEXTBOOK_VOLUMES } from './data/pulsTextbooks';
 import LearningTools from './components/LearningTools';
 import ShopAndSocial from './components/ShopAndSocial';
 
@@ -1017,9 +1017,9 @@ export default function App() {
               <div className={`p-3.5 rounded-xl border text-xs flex items-start gap-2 ${theme.sub}`}>
                 <Info className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
                 <div>
-                  {planPhase === 'phase1' && 'Regel Phase 1: Wähle ein Naturwissenschaftsbuch (Bio 248 S., Chemie 278 S., Physik 280 S. = 806 S.), arbeite es komplett durch (mind. 25 Seiten/Tag), danach 1–2 Wochen „Die Anleitung“ (228 S.) und täglich 15–50 Lernkarten.'}
-                  {planPhase === 'phase2' && 'Regel Phase 2: Plane zu Wochenbeginn, an welchem Wochentag du Tag 1 bis Tag 6 + Langer Tag bearbeitest. Tag 5 dient gezielt zum Wiederholen, Nachlesen und Füllen naturwissenschaftlicher Wissenslücken.'}
-                  {planPhase === 'phase3' && 'Regel Phase 3: Ersetze den Langen Tag 3–4× durch eine komplette Testtag-Simulation (298 Min. reine Testzeit + Pause). Wichtig: „Fakten lernen“ mindestens 3 Tage vor dem Testtag beenden und 1 Tag vorher komplett entspannen!'}
+                  {planPhase === 'phase1' && 'Regel Phase 1: Wähle ein Naturwissenschaftsbuch (Bio, Chemie, Physik), arbeite es durch (mind. 25 Seiten/Tag), danach „Die Anleitung“ und täglich 15–50 Lernkarten.'}
+                  {planPhase === 'phase2' && 'Regel Phase 2: Plane zu Wochenbeginn, an welchem Wochentag du Tag 1 bis Tag 6 + Langer Tag bearbeitest. Tag 5 dient zum Wiederholen, Nachlesen und Schließen von Wissenslücken.'}
+                  {planPhase === 'phase3' && 'Regel Phase 3: Ersetze den Langen Tag 3–4× durch eine komplette Testtag-Simulation (298 Min. + Pause). Fakten lernen mindestens 3 Tage vorher beenden, 1 Tag vorher entspannen.'}
                 </div>
               </div>
             </div>
